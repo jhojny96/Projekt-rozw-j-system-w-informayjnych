@@ -1,0 +1,56 @@
+services:
+
+  mysql:
+    image: mysql:8.0
+    container_name: mysql_db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: mup_parking
+      MYSQL_USER: parkingowy
+      MYSQL_PASSWORD: QOZmOx301pVsXBNq
+    volumes:
+      - ./mysql_data:/var/lib/mysql
+    networks:
+      - webnet
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  apache:
+    build:
+      context: ./php-apache
+    container_name: apache_web
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./www_webside:/var/www/html
+    networks:
+      - webnet
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: phpmyadmin_ui
+    restart: unless-stopped
+    ports:
+      - "8081:80"
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      PMA_USER: root
+      PMA_PASSWORD: rootpassword
+    networks:
+      - webnet
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+networks:
+  webnet:
+    driver: bridge
