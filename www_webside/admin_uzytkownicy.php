@@ -25,7 +25,7 @@ try {
     $conn = new PDO("mysql:host=$dbserver;dbname=$dbbasename", $dbuser, $dbpass);
     $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     // przygotowanie i wykonanie zapytania SQL
-    $sql = "SELECT user_id, surname, name, email, role, create_at FROM users ORDER BY surname ASC";
+    $sql = "SELECT user_id, surname, name, email, role, created_at FROM users ORDER BY surname ASC";
     // wykonanie zapytania
     $stmt = $conn->prepare($sql);
     $stmt->execute();
@@ -71,15 +71,16 @@ try {
                                 }
                             ?>
                             <td><?php echo htmlspecialchars($rola_tekst); ?></td>
-                            <td><?php echo htmlspecialchars($row['create_at']); ?></td>
+                            <td><?php echo htmlspecialchars($row['created_at']); ?></td>
                             <td>
-                                <?php if ($row['role'] != 1): ?>// Nie wyświetlaj przycisku "Usuń" dla administratorów
-                                <form action="usunuzytkownika.php" method="POST" onsubmit="return confirm('Czy na pewno chcesz usunąć tego użytkownika?')" style="display: inline;">
-                                    <input type="hidden" name="id" value="<?php echo $row['user_id']; ?>">
-                                    <button type="submit" class="action-delete" style="background: none; border: none; padding: 0; color: #ff4d4d; cursor: pointer; font: inherit; text-decoration: underline;">
-                                    Usuń
-                                    </button>
-                                </form>
+                                <?php if ($row['role'] != 1): // Nie wyświetlaj przycisku "Usuń" dla administratorów ?>
+                                    <form action="usunuzytkownika.php" method="POST" onsubmit="return confirm('Czy na pewno chcesz usunąć tego użytkownika?')" style="display: inline;">
+                                        <input type="hidden" name="id" value="<?php echo htmlspecialchars($row['user_id']); ?>">
+                                        <button type="submit" class="action-delete" style="background: none; border: none; padding: 0; color: #ff4d4d; cursor: pointer; font: inherit; text-decoration: underline;">
+                                            Usuń
+                                        </button>
+                                    </form>
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>
