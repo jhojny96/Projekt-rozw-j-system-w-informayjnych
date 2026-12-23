@@ -29,8 +29,8 @@ $is_admin = (isset($_SESSION['role']) && $_SESSION['role'] == 1);
         <div class="nav-bar">
             <span>Zalogowany jako Administrator |</span>
             <a href="admin_uzytkownicy.php">Przejdź do Panelu Zarządzania Użytkownikami</a>
-          <!--   <a href="admin_miejsca.php">Przejdź do Panelu Zarządzania Miejscami Parkingowymi</a>
-            <a href="admin_rezerwacje.php">Przejdź do Panelu Zarządzania Rezerwacjami</a> -->
+            <a href="admin_sprzet.php">Przejdź do Panelu Zarządzania Sprzętem</a>
+       <!--     <a href="admin_rezerwacje.php">Przejdź do Panelu Zarządzania Rezerwacjami</a> -->
         </div>
     <?php endif; ?>
 

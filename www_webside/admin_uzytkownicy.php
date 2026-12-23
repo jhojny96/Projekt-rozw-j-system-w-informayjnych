@@ -1,7 +1,7 @@
 <?php
 session_start();
 
-// Blokada: tylko zalogowany użytkownik z rolą Admin (0) ma tu wstęp
+// Blokada: tylko zalogowany użytkownik z rolą Admin (1) ma tu wstęp
 if (!isset($_SESSION['user_id']) || !isset($_SESSION['role']) || $_SESSION['role'] != 1) {
     header("Location: index.php");
     exit();
@@ -36,11 +36,11 @@ try {
 }
 
 ?>
-<!--    <div class="nav-bar">
+   <div class="nav-bar">
             <a href="stronaglowna.php">Przejdź do strony głównej</a>
-            <a href="admin_miejsca.php">Przejdź do Panelu Zarządzania Miejscami Parkingowymi</a>
-            <a href="admin_rezerwacje.php">Przejdź do Panelu Zarządzania Rezerwacjami</a>
-    </div> -->
+            <a href="admin_sprzet.php">Przejdź do Panelu Zarządzania Sprzętem</a>
+        <!--     <a href="admin_rezerwacje.php">Przejdź do Panelu Zarządzania Rezerwacjami</a> -->
+    </div> 
     <div class="box">
         <h2 class="text-center">Lista użytkowników:</h2> <?php if (count($results) > 0): ?>
             <table>
@@ -94,7 +94,7 @@ try {
     <div class="box" style="max-width: 600px;">
         <h2 class="text-center">Dodaj użytkownika: </h2>
         <form action="dodajuzytkownika.php" method="POST" class="centered-form">
-            <input type="email" placeholder="Podaj adres email (służy jako login)" name="email" autocomplete="off" required>
+            <input type="email" placeholder="Podaj adres email (służy również jako login)" name="email" autocomplete="off" required>
             <input type="text" placeholder="Podaj nazwisko" name="surname" autocomplete="off" required>
             <input type="text" placeholder="Podaj imię" name="name" autocomplete="off" required>
             <input type="password" placeholder="Podaj hasło" name="password" autocomplete="off" required>
