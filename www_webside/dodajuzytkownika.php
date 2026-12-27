@@ -1,7 +1,7 @@
 <?php
 session_start();
 
-// Blokada: tylko zalogowany użytkownik z rolą Admin (0) oraz żądaniem POST ma tu wstęp
+// Blokada: tylko zalogowany użytkownik z rolą Admin (1) oraz żądaniem POST ma tu wstęp
 if (!isset($_SESSION['user_id']) || !isset($_SESSION['role']) || $_SESSION['role'] != 1 || $_SERVER['REQUEST_METHOD'] !== 'POST') {
     header("Location: index.php");
     exit();
