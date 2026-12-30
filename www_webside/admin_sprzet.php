@@ -210,12 +210,20 @@ foreach ($results as $row) {
                         required
                     >
 
-                    <label for="reserveSlot">Godzina lekcyjna</label>
-                    <select id="reserveSlot" name="slot_no" required>
-                        <?php foreach ($lessonSlots as $slotNo => $slot): ?>
-                            <option value="<?= $slotNo ?>"><?= htmlspecialchars($slot['label'], ENT_QUOTES, 'UTF-8') ?></option>
-                        <?php endforeach; ?>
-                    </select>
+                    <fieldset class="slot-picker">
+                        <legend>Godziny lekcyjne (możesz wybrać kilka)</legend>
+                        <div class="slot-picker__tools">
+                            <button type="button" id="clearSlotsBtn">Odznacz</button>
+                        </div>
+                        <div class="slot-picker__grid">
+                            <?php foreach ($lessonSlots as $slotNo => $slot): ?>
+                            <label class="slot-chip">
+                                <input type="checkbox" name="slot_nos[]" value="<?= $slotNo ?>">
+                                <span><?= htmlspecialchars($slot['label'], ENT_QUOTES, 'UTF-8') ?></span>
+                            </label>
+                            <?php endforeach; ?>
+                        </div>
+                    </fieldset>
 
                     <button type="submit" id="eqAddToCartSubmit">Dodaj do rezerwacji</button>
                 </form>
@@ -403,7 +411,7 @@ foreach ($results as $row) {
 
             knownNames[id] = name;
             titleEl.textContent = name;
-            metaEl.textContent = `ID: #${id}` + (type ? ` · Typ: ${type}` : '');
+            metaEl.textContent = type ? `${type}` : '';
 
             const isRepair = mode === 'repair' || status === 1;
             repairView.hidden = !isRepair;
@@ -499,6 +507,139 @@ foreach ($results as $row) {
                 showFeedback(err.message, true);
             }
         });
+
+        const clearSlotsBtn = document.getElementById('clearSlotsBtn');
+        clearSlotsBtn?.addEventListener('click', () => {
+            addForm?.querySelectorAll('input[name="slot_nos[]"]').forEach((cb) => {
+            cb.checked = false;
+            });
+        });
+
+        const reserveDateInput = document.getElementById('reserveDate');
+const addSubmitBtn = document.getElementById('eqAddToCartSubmit');
+const busySlotsNote = document.getElementById('eqBusySlotsNote'); // opcjonalny <p> w #eqReserveView
+let busySlotsRequestSeq = 0;
+
+function getSlotCheckboxes() {
+    return [...(addForm?.querySelectorAll('input[name="slot_nos[]"]') || [])];
+}
+
+function resetSlotPicker() {
+    getSlotCheckboxes().forEach((cb) => {
+        cb.checked = false;
+        cb.disabled = false;
+        cb.closest('label')?.classList.remove('slot-chip--busy');
+    });
+    if (addSubmitBtn) addSubmitBtn.disabled = false;
+    if (busySlotsNote) {
+        busySlotsNote.hidden = true;
+        busySlotsNote.textContent = '';
+    }
+}
+
+function applyBusySlots(busySlots, inRepair = false) {
+    const busySet = new Set((busySlots || []).map(Number));
+    const checkboxes = getSlotCheckboxes();
+
+    checkboxes.forEach((cb) => {
+        const slotNo = Number(cb.value);
+        const isBusy = inRepair || busySet.has(slotNo);
+        if (isBusy) {
+            cb.checked = false;
+        }
+        cb.disabled = isBusy;
+        cb.closest('label')?.classList.toggle('slot-chip--busy', isBusy);
+    });
+
+    const hasAnyFree = !inRepair && checkboxes.some((cb) => !cb.disabled);
+    if (addSubmitBtn) addSubmitBtn.disabled = !hasAnyFree;
+
+    if (busySlotsNote) {
+        if (inRepair) {
+            busySlotsNote.hidden = false;
+            busySlotsNote.textContent = 'Sprzęt jest w naprawie — brak dostępnych slotów.';
+        } else if (busySet.size > 0) {
+            const labels = [...busySet].sort((a, b) => a - b).map((n) => SLOT_LABELS[n] || `Slot ${n}`);
+            busySlotsNote.hidden = false;
+            busySlotsNote.textContent = `Zajęte w tym dniu: ${labels.join(', ')}.`;
+        } else {
+            busySlotsNote.hidden = true;
+            busySlotsNote.textContent = '';
+        }
+    }
+}
+
+async function refreshBusySlots() {
+    const eqId = reserveIdInput?.value || '';
+    const dateVal = reserveDateInput?.value || '';
+    if (!eqId || !dateVal || reserveView?.hidden) return;
+
+    const seq = ++busySlotsRequestSeq;
+    getSlotCheckboxes().forEach((cb) => { cb.disabled = true; });
+    if (addSubmitBtn) addSubmitBtn.disabled = true;
+
+    try {
+        const params = new URLSearchParams({ equipment_id: eqId, reservation_date: dateVal });
+        const res = await fetch(`./api/busy_slots.php?${params.toString()}`, {
+            headers: { 'Accept': 'application/json' },
+        });
+        const data = await res.json().catch(() => ({ ok: false, error: 'Błąd odpowiedzi serwera.' }));
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Nie udało się pobrać dostępności.');
+
+        if (seq !== busySlotsRequestSeq) return;
+        applyBusySlots(data.busy_slots, Boolean(data.in_repair));
+    } catch (err) {
+        if (seq !== busySlotsRequestSeq) return;
+        resetSlotPicker();
+        if (busySlotsNote) {
+            busySlotsNote.hidden = false;
+            busySlotsNote.textContent = err.message || 'Nie udało się sprawdzić zajętości.';
+        }
+    }
+}
+
+reserveDateInput?.addEventListener('change', refreshBusySlots);
+
+    addForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const eqId = reserveIdInput.value;
+    const dateVal = document.getElementById('reserveDate')?.value || '';
+    const checkedSlots = [...addForm.querySelectorAll('input[name="slot_nos[]"]:checked')].map((cb) => cb.value);
+
+    if (!checkedSlots.length) {
+        alert('Wybierz przynajmniej jeden przedział godzinowy.');
+        return;
+    }
+
+    try {
+        let lastData = null;
+        for (const slotNo of checkedSlots) {
+            const body = new URLSearchParams({
+                csrf_token: csrfToken,
+                cart_action: 'add',
+                equipment_id: eqId,
+                reservation_date: dateVal,
+                slot_no: slotNo,
+            });
+            const res = await fetch(endpointUrl, {
+                method: 'POST',
+                body,
+                headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+            });
+            const data = await res.json().catch(() => ({ ok: false, error: 'Błąd odpowiedzi serwera.' }));
+            if (!res.ok || !data.ok) throw new Error(data.error || 'Nie udało się dodać slotu.');
+            knownNames[`${eqId}:${slotNo}`] = titleEl.textContent || `Sprzęt #${eqId}`;
+            lastData = data;
+        }
+
+        if (lastData?.cart) renderCart(lastData.cart);
+        eqModal.close();
+        alert(`Dodano sloty (${checkedSlots.length}) do koszyka.`);
+    } catch (err) {
+        alert(err.message);
+    }
+    });
+
     })();
     </script>
 </body>
