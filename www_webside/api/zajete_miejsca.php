@@ -65,6 +65,10 @@ try {
         ':reservation_date' => $reservationDate,
     ]);
 
+    $tz = new DateTimeZone('Europe/Warsaw');
+    $now = new DateTimeImmutable('now', $tz);
+    $pastDate = $reservationDate < $now->format('Y-m-d');
+
     $slots = getLessonSlots();
     $busySlots = [];
     foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $slotNo) {
@@ -74,15 +78,25 @@ try {
         }
     }
 
+    $pastSlots = [];
+    foreach (array_keys($slots) as $slotNo) {
+        $num = (int)$slotNo;
+        if (isLessonSlotInPast($reservationDate, $num, $now)) {
+            $pastSlots[] = $num;
+        }
+    }
+
     echo json_encode([
         'ok'               => true,
         'equipment_id'     => $equipmentId,
         'reservation_date' => $reservationDate,
         'in_repair'        => $inRepair,
+        'past_date'        => $pastDate,
         'busy_slots'       => $busySlots,
+        'past_slots'       => $pastSlots,
     ], JSON_UNESCAPED_UNICODE);
 } catch (Throwable $e) {
-    error_log('api/busy_slots.php error: ' . $e->getMessage());
+    error_log('api/zajete_miejsca.php error: ' . $e->getMessage());
     http_response_code(500);
     echo json_encode(['ok' => false, 'error' => 'Błąd odczytu dostępności slotów.'], JSON_UNESCAPED_UNICODE);
 }

@@ -1,10 +1,42 @@
 <?php
+declare(strict_types=1);
+
 session_start();
 
 // Blokada: tylko zalogowany użytkownik z rolą Admin (1) ma tu wstęp
 if (!isset($_SESSION['user_id']) || !isset($_SESSION['role']) || $_SESSION['role'] != 1) {
     header("Location: index.php");
     exit();
+}
+
+require_once __DIR__ . '/dbconfig.php';
+
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
+$msg = isset($_GET['msg']) ? (string)$_GET['msg'] : null;
+$error = isset($_GET['error']) ? (string)$_GET['error'] : null;
+$results = [];
+$lp = 1;
+
+try {
+    $conn = new PDO(
+        "mysql:host={$dbserver};dbname={$dbbasename};charset=utf8mb4",
+        $dbuser,
+        $dbpass,
+        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+    );
+
+    $sql = 'SELECT user_id, surname, name, email, role, created_at
+            FROM users
+            ORDER BY surname ASC, name ASC, user_id ASC';
+    $stmt = $conn->prepare($sql);
+    $stmt->execute();
+    $results = $stmt->fetchAll(PDO::FETCH_ASSOC);
+} catch (PDOException $e) {
+    error_log('admin_uzytkownicy.php DB error: ' . $e->getMessage());
+    $error = 'Nie udało się pobrać listy użytkowników.';
 }
 ?>
 
@@ -13,37 +45,31 @@ if (!isset($_SESSION['user_id']) || !isset($_SESSION['role']) || $_SESSION['role
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
- <!--   <link rel="stylesheet" href="./css/styles.css"> -->
+    <link rel="stylesheet" href="./css/styles.css">
     <title>Panel zarządzania użytkownikami</title>  
 </head>
 <body>
-<?php
-include 'dbconfig.php';
-$lp=1;
-try {
-    // definiowanie połączenia z bazą danych
-    $conn = new PDO("mysql:host=$dbserver;dbname=$dbbasename", $dbuser, $dbpass);
-    $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    // przygotowanie i wykonanie zapytania SQL
-    $sql = "SELECT user_id, surname, name, email, role, created_at FROM users ORDER BY surname ASC";
-    // wykonanie zapytania
-    $stmt = $conn->prepare($sql);
-    $stmt->execute();
-    // pobranie wyników zapytania
-    $results = $stmt->fetchAll(PDO::FETCH_ASSOC);
-} catch (PDOException $e) {
-    echo "Connection failed: " . $e->getMessage();  
-}
+   <header class="page-header">
+        <h1>Panel zarządzania użytkownikami</h1>
+        <nav class="nav-bar" aria-label="Nawigacja panelu">
+            <a href="stronaglowna.php">Strona główna</a>
+            <a href="admin_sprzet.php">Panel zarządzania sprzętem</a>
+        </nav>
+    </header>
 
-?>
-   <div class="nav-bar">
-            <a href="stronaglowna.php">Przejdź do strony głównej</a>
-            <a href="admin_sprzet.php">Przejdź do Panelu Zarządzania Sprzętem</a>
-        <!--     <a href="admin_rezerwacje.php">Przejdź do Panelu Zarządzania Rezerwacjami</a> -->
-    </div> 
-    <div class="box">
-        <h2 class="text-center">Lista użytkowników:</h2> <?php if (count($results) > 0): ?>
-            <table>
+    <?php if ($msg !== null && $msg !== ''): ?>
+        <p class="msg-success"><?= htmlspecialchars($msg, ENT_QUOTES, 'UTF-8') ?></p>
+    <?php endif; ?>
+
+    <?php if ($error !== null && $error !== ''): ?>
+        <p class="msg-error"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></p>
+    <?php endif; ?>
+
+    <section class="box">
+        <h2 class="text-center">Lista użytkowników</h2>
+
+        <?php if (!empty($results)): ?>
+            <table class="data-table">
                 <thead>
                     <tr>
                         <th>Lp.</th>
@@ -57,28 +83,28 @@ try {
                 </thead>
                 <tbody>
                     <?php foreach ($results as $row): ?>
+                        <?php
+                        $rowId = (int)$row['user_id'];
+                        $rowRole = (int)$row['role'];
+                        $roleLabel = match ($rowRole) {
+                            0 => 'Wykładowca',
+                            1 => 'Administrator',
+                            default => 'Nieznana - SPRAWDZIĆ NATYCHMIAST',
+                        };
+                        ?>
                         <tr>
-                            <td><?php echo $lp++; ?></td>
-                            <td><span class="user-highlight"><?php echo htmlspecialchars($row['surname']); ?></span></td>
-                            <td><?php echo htmlspecialchars($row['name']); ?></td>
-                            <td><?php echo htmlspecialchars($row['email']); ?></td>
-                            <!-- Tłumaczenie numeru roli na tekst -->
-                            <?php
-                                $rola_tekst = "Nieznana";
-                                switch ($row['role']) {
-                                    case 0: $rola_tekst = "Wykładowca"; break;
-                                    case 1: $rola_tekst = "Administrator"; break;
-                                }
-                            ?>
-                            <td><?php echo htmlspecialchars($rola_tekst); ?></td>
-                            <td><?php echo htmlspecialchars($row['created_at']); ?></td>
+                            <td><?= $lp++ ?></td>
+                            <td><span class="user-highlight"><?= htmlspecialchars((string)$row['surname'], ENT_QUOTES, 'UTF-8') ?></span></td>
+                            <td><?= htmlspecialchars((string)$row['name'], ENT_QUOTES, 'UTF-8') ?></td>
+                            <td><?= htmlspecialchars((string)$row['email'], ENT_QUOTES, 'UTF-8') ?></td>
+                            <td><?= htmlspecialchars($roleLabel, ENT_QUOTES, 'UTF-8') ?></td>
+                            <td><?= htmlspecialchars((string)$row['created_at'], ENT_QUOTES, 'UTF-8') ?></td>
                             <td>
-                                <?php if ($row['role'] != 1): // Nie wyświetlaj przycisku "Usuń" dla administratorów ?>
-                                    <form action="usunuzytkownika.php" method="POST" onsubmit="return confirm('Czy na pewno chcesz usunąć tego użytkownika?')" style="display: inline;">
-                                        <input type="hidden" name="id" value="<?php echo htmlspecialchars($row['user_id']); ?>">
-                                        <button type="submit" class="action-delete" style="background: none; border: none; padding: 0; color: #ff4d4d; cursor: pointer; font: inherit; text-decoration: underline;">
-                                            Usuń
-                                        </button>
+                                <?php if ($rowRole !== 1): ?>
+                                    <form action="api/uzytkownicy_usun.php" method="post" class="inline-form" onsubmit="return confirm('Czy na pewno chcesz usunąć tego użytkownika?');">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string)$_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
+                                        <input type="hidden" name="id" value="<?= $rowId ?>">
+                                        <button type="submit" class="action-delete">Usuń</button>
                                     </form>
                                 <?php endif; ?>
                             </td>
@@ -89,24 +115,34 @@ try {
         <?php else: ?>
             <p>W tym momencie nie ma żadnych aktywnych użytkowników w systemie.</p>
         <?php endif; ?>
-    </div>
+    </section>
     <!-- Formularz dodawania nowego użytkownika -->
-    <div class="box" style="max-width: 600px;">
-        <h2 class="text-center">Dodaj użytkownika: </h2>
-        <form action="dodajuzytkownika.php" method="POST" class="centered-form">
-            <input type="email" placeholder="Podaj adres email (służy również jako login)" name="email" autocomplete="off" required>
-            <input type="text" placeholder="Podaj nazwisko" name="surname" autocomplete="off" required>
-            <input type="text" placeholder="Podaj imię" name="name" autocomplete="off" required>
-            <input type="password" placeholder="Podaj hasło" name="password" autocomplete="off" required>
+    <section class="box box--narrow">
+        <h2 class="text-center">Dodaj użytkownika</h2>
+        <form action="api/uzytkownicy_dodaj.php" method="post" class="centered-form">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string)$_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
+
+            <label for="userEmail">Adres e-mail</label>
+            <input id="userEmail" type="email" placeholder="Podaj adres email (służy również jako login)" name="email" autocomplete="off" required>
+
+            <label for="userSurname">Nazwisko</label>
+            <input id="userSurname" type="text" placeholder="Podaj nazwisko" name="surname" autocomplete="off" required>
+
+            <label for="userName">Imię</label>
+            <input id="userName" type="text" placeholder="Podaj imię" name="name" autocomplete="off" required>
+
+            <label for="userPassword">Hasło</label>
+            <input id="userPassword" type="password" placeholder="Podaj hasło" name="password" autocomplete="off" minlength="6" required>
+
             <label for="role">Wybierz rolę:</label>
                 <select name="role" id="role" required>
                     <option value="0">Wykładowca</option>
                     <option value="1">Administrator</option>
                 </select>
+
             <button type="submit" class="btn-submit" style="margin-top: 10px;">Dodaj użytkownika</button>
         </form>
-    </div>
-
+    </section>
 </body>
 </html>
 

@@ -63,6 +63,10 @@ if ($action === 'add') {
     $equipmentId     = (int)filter_var($_POST['equipment_id'] ?? 0, FILTER_VALIDATE_INT);
     $slotNo          = (int)filter_var($_POST['slot_no'] ?? 0, FILTER_VALIDATE_INT);
 
+    if (getLessonSlot($slotNo) !== null && isLessonSlotInPast($reservationDate, $slotNo)) {
+        $respond(422, ['ok' => false, 'error' => 'Ten przedział godzinowy już minął.'], $redirectTo);
+    }
+
     $res = addToReservationCart($reservationDate, $equipmentId, $slotNo);
     if (!$res['ok']) {
         $respond(422, ['ok' => false, 'error' => $res['error'] ?? 'Nie udało się dodać do koszyka.'], $redirectTo);

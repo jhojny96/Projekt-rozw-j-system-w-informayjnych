@@ -104,6 +104,17 @@ function createCartReservation(
         ? $requestedUserId
         : $actorUserId;
 
+    // 3b. Blokada rezerwacji na minione przedziały godzinowe (chyba że świadomie dopuszczasz dla admina)
+    foreach ($normalizedItems as $entry) {
+        if (isLessonSlotInPast($reservationDate, $entry['slot_no'])) {
+            $label = $slots[$entry['slot_no']]['label'];
+            return [
+                'ok'    => false,
+                'error' => "Przedział godzinowy {$label} już minął.",
+            ];
+        }
+    }
+
     $conn->beginTransaction();
     try {
         // 4. Blokada wierszy sprzętu + sprawdzenie statusu naprawy
@@ -292,4 +303,66 @@ function removeFromReservationCart(string $itemKey = '', int $equipmentId = 0, i
 function clearReservationCart(): void
 {
     saveReservationCart(['date' => null, 'items' => []]);
+}
+
+function addManyToReservationCart(string $reservationDate, int $equipmentId, array $slotNos): array
+{
+    $dateObj = DateTimeImmutable::createFromFormat('Y-m-d', $reservationDate);
+    if (!$dateObj || $dateObj->format('Y-m-d') !== $reservationDate) {
+        return ['ok' => false, 'cart' => getReservationCart(), 'error' => 'Nieprawidłowy format daty rezerwacji.'];
+    }
+
+    $slots = getLessonSlots();
+    $validSlots = [];
+    foreach ($slotNos as $rawSlot) {
+        $slotNo = (int)$rawSlot;
+        if (isset($slots[$slotNo])) {
+            $validSlots[$slotNo] = $slotNo;
+        }
+    }
+
+    if ($equipmentId <= 0 || empty($validSlots)) {
+        return ['ok' => false, 'cart' => getReservationCart(), 'error' => 'Wybierz sprzęt oraz co najmniej jeden slot.'];
+    }
+
+    $cart = getReservationCart();
+    $dateReset = false;
+
+    if ($cart['date'] !== null && $cart['date'] !== $reservationDate) {
+        $cart['items'] = [];
+        $dateReset = true;
+    }
+
+    $cart['date'] = $reservationDate;
+    foreach ($validSlots as $slotNo) {
+        $cart['items'][$equipmentId . ':' . $slotNo] = [
+            'equipment_id' => $equipmentId,
+            'slot_no'      => $slotNo,
+        ];
+    }
+
+    saveReservationCart($cart);
+    return ['ok' => true, 'cart' => $cart, 'date_reset' => $dateReset];
+}
+
+function isLessonSlotInPast(string $reservationDate, int $slotNo, ?DateTimeImmutable $now = null): bool
+{
+    $slot = getLessonSlot($slotNo);
+    if ($slot === null) {
+        return true;
+    }
+
+    $tz = new DateTimeZone('Europe/Warsaw');
+    $now = ($now ?? new DateTimeImmutable('now', $tz))->setTimezone($tz);
+
+    $todayStr = $now->format('Y-m-d');
+    if ($reservationDate < $todayStr) {
+        return true;
+    }
+    if ($reservationDate > $todayStr) {
+        return false;
+    }
+
+    $slotEnd = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', "{$reservationDate} {$slot['end']}", $tz);
+    return $slotEnd !== false && $now >= $slotEnd;
 }

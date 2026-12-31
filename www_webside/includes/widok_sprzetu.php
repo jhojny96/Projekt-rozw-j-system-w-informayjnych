@@ -51,7 +51,7 @@ function getEquipmentTileState(int $status, int $reserved): array
         return ['class' => 'eq-tile--repair', 'label' => 'W naprawie', 'mode' => 'repair'];
     }
     if ($reserved === 1) {
-        return ['class' => 'eq-tile--reserved', 'label' => 'Zarezerwowany', 'mode' => 'reserve'];
+        return ['class' => 'eq-tile--reserved', 'label' => 'Aktywna rezerwacja na dziś', 'mode' => 'reserve'];
     }
     return ['class' => 'eq-tile--available', 'label' => 'Dostępny', 'mode' => 'reserve'];
 }

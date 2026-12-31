@@ -73,11 +73,34 @@ try {
 
     // 2. Pobranie sprzętu i listy użytkowników (dla modala rezerwacji admina)
     $stmt = $conn->query(
-        'SELECT equipment_id, eq_name, eq_type, eq_status, eq_reservationstatus
+        'SELECT equipment_id, eq_name, eq_type, eq_status
          FROM equipment
          ORDER BY eq_type ASC, eq_name ASC, equipment_id ASC'
     );
     $results = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    // Sprzęt, który ma dziś jeszcze co najmniej jeden aktywny/nadchodzący slot rezerwacji
+    $tz = new DateTimeZone('Europe/Warsaw');
+    $now = new DateTimeImmutable('now', $tz);
+    $todayStr = $now->format('Y-m-d');
+    $nowTime = $now->format('H:i:s');
+
+    $reservedTodayIds = [];
+    $busyTodaySql = "SELECT DISTINCT ri.equipment_id
+                     FROM reservation_items ri
+                     INNER JOIN reservations r ON r.reservation_id = ri.reservation_id
+                     WHERE r.reservation_date = :today
+                       AND ri.slot_end > :now_time
+                       AND ri.item_status = 'active'
+                       AND r.status IN ('pending', 'confirmed')";
+    $busyTodayStmt = $conn->prepare($busyTodaySql);
+    $busyTodayStmt->execute([
+        ':today'    => $todayStr,
+        ':now_time' => $nowTime,
+    ]);
+    foreach ($busyTodayStmt->fetchAll(PDO::FETCH_COLUMN) as $eqId) {
+        $reservedTodayIds[(int)$eqId] = true;
+    }
 
     $usersStmt = $conn->query('SELECT user_id, email FROM users ORDER BY email ASC');
     $usersList = $usersStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -136,7 +159,7 @@ foreach ($results as $row) {
                         $id = (int)$item['equipment_id'];
                         $name = (string)$item['eq_name'];
                         $status = (int)$item['eq_status'];
-                        $reserved = (int)$item['eq_reservationstatus'];
+                        $reserved = isset($reservedTodayIds[$id]) ? 1 : 0;
                         $state = getEquipmentTileState($status, $reserved);
                         ?>
                         <li>
@@ -194,7 +217,7 @@ foreach ($results as $row) {
                 <p id="eqReserveHint" class="eq-modal__hint" hidden>
                     Uwaga: sprzęt ma aktywną lub przyszłą rezerwację — sprawdź dostępność slotu.
                 </p>
-
+                <p id="eqBusySlotsNote" class="eq-modal__hint" hidden></p>                   
                 <form id="eqAddToCartForm" method="post" action="./api/rezerwacja.php" class="eq-modal__form">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string)$_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
                     <input type="hidden" name="redirect_to" value="<?= htmlspecialchars($self, ENT_QUOTES, 'UTF-8') ?>">
@@ -420,39 +443,18 @@ foreach ($results as $row) {
             if (!isRepair) {
                 reserveIdInput.value = id;
                 reserveHint.hidden = reserved !== 1;
+                resetSlotPicker();
+                eqModal.showModal();
+                refreshBusySlots();
+                return;
             }
+
             eqModal.showModal();
         });
 
         eqCloseBtn?.addEventListener('click', () => eqModal.close());
         eqCancelBtn?.addEventListener('click', () => eqModal.close());
         eqModal.addEventListener('click', (e) => { if (e.target === eqModal) eqModal.close(); });
-
-        addForm?.addEventListener('submit', async (event) => {
-            event.preventDefault();
-            try {
-                const data = await fetch(addForm.action, {
-                    method: 'POST',
-                    body: new FormData(addForm),
-                    headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
-                }).then(async (r) => {
-                    const j = await r.json().catch(() => ({ ok: false, error: 'Błąd odpowiedzi serwera.' }));
-                    if (!r.ok || !j.ok) throw new Error(j.error || 'Nie udało się dodać do koszyka.');
-                    return j;
-                });
-
-                const eqId = reserveIdInput.value;
-                const slotNo = document.getElementById('reserveSlot')?.value || '';
-                if (eqId && slotNo) {
-                    knownNames[`${eqId}:${slotNo}`] = titleEl.textContent || `Sprzęt #${eqId}`;
-                }
-                renderCart(data.cart);
-                eqModal.close();
-                alert(data.message || 'Dodano do koszyka.');
-            } catch (err) {
-                alert(err.message);
-            }
-        });
 
         openCartBtn?.addEventListener('click', () => {
             if (cartFeedback) cartFeedback.hidden = true;
@@ -528,7 +530,7 @@ function resetSlotPicker() {
     getSlotCheckboxes().forEach((cb) => {
         cb.checked = false;
         cb.disabled = false;
-        cb.closest('label')?.classList.remove('slot-chip--busy');
+        cb.closest('label')?.classList.remove('slot-chip--busy', 'slot-chip--past');
     });
     if (addSubmitBtn) addSubmitBtn.disabled = false;
     if (busySlotsNote) {
@@ -537,35 +539,48 @@ function resetSlotPicker() {
     }
 }
 
-function applyBusySlots(busySlots, inRepair = false) {
+function applyBusySlots(busySlots, inRepair = false, pastSlots = [], pastDate = false) {
     const busySet = new Set((busySlots || []).map(Number));
+    const pastSet = new Set((pastSlots || []).map(Number));
     const checkboxes = getSlotCheckboxes();
 
     checkboxes.forEach((cb) => {
         const slotNo = Number(cb.value);
-        const isBusy = inRepair || busySet.has(slotNo);
-        if (isBusy) {
+        const isBusy = busySet.has(slotNo);
+        const isPast = pastSet.has(slotNo);
+        const isDisabled = inRepair || isBusy || isPast;
+
+        if (isDisabled) {
             cb.checked = false;
         }
-        cb.disabled = isBusy;
-        cb.closest('label')?.classList.toggle('slot-chip--busy', isBusy);
+        cb.disabled = isDisabled;
+
+        const label = cb.closest('label');
+        label?.classList.toggle('slot-chip--busy', isBusy);
+        label?.classList.toggle('slot-chip--past', isPast);
     });
 
     const hasAnyFree = !inRepair && checkboxes.some((cb) => !cb.disabled);
     if (addSubmitBtn) addSubmitBtn.disabled = !hasAnyFree;
 
     if (busySlotsNote) {
+        const parts = [];
         if (inRepair) {
-            busySlotsNote.hidden = false;
-            busySlotsNote.textContent = 'Sprzęt jest w naprawie — brak dostępnych slotów.';
-        } else if (busySet.size > 0) {
-            const labels = [...busySet].sort((a, b) => a - b).map((n) => SLOT_LABELS[n] || `Slot ${n}`);
-            busySlotsNote.hidden = false;
-            busySlotsNote.textContent = `Zajęte w tym dniu: ${labels.join(', ')}.`;
-        } else {
-            busySlotsNote.hidden = true;
-            busySlotsNote.textContent = '';
+            parts.push('Sprzęt jest w naprawie — brak dostępnych slotów.');
+        } else if (pastDate) {
+            parts.push('Wybrany dzień już minął.');
+        } else if (pastSet.size > 0) {
+            const pastLabels = [...pastSet].sort((a, b) => a - b).map((n) => SLOT_LABELS[n] || `Slot ${n}`);
+            parts.push(`Minione dzisiaj: ${pastLabels.join(', ')}.`);
         }
+
+        if (!inRepair && busySet.size > 0) {
+            const busyLabels = [...busySet].sort((a, b) => a - b).map((n) => SLOT_LABELS[n] || `Slot ${n}`);
+            parts.push(`Zajęte w bazie: ${busyLabels.join(', ')}.`);
+        }
+
+        busySlotsNote.hidden = parts.length === 0;
+        busySlotsNote.textContent = parts.join(' ');
     }
 }
 
@@ -580,14 +595,19 @@ async function refreshBusySlots() {
 
     try {
         const params = new URLSearchParams({ equipment_id: eqId, reservation_date: dateVal });
-        const res = await fetch(`./api/busy_slots.php?${params.toString()}`, {
+        const res = await fetch(`./api/zajete_miejsca.php?${params.toString()}`, {
             headers: { 'Accept': 'application/json' },
         });
         const data = await res.json().catch(() => ({ ok: false, error: 'Błąd odpowiedzi serwera.' }));
         if (!res.ok || !data.ok) throw new Error(data.error || 'Nie udało się pobrać dostępności.');
 
         if (seq !== busySlotsRequestSeq) return;
-        applyBusySlots(data.busy_slots, Boolean(data.in_repair));
+        applyBusySlots(
+            data.busy_slots,
+            Boolean(data.in_repair),
+            data.past_slots,
+            Boolean(data.past_date)
+        );
     } catch (err) {
         if (seq !== busySlotsRequestSeq) return;
         resetSlotPicker();
