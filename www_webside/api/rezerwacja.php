@@ -18,13 +18,44 @@ $isAjax = (isset($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower((string)$_SERV
     || (isset($_SERVER['HTTP_ACCEPT']) && str_contains((string)$_SERVER['HTTP_ACCEPT'], 'application/json'));
 
 // Bezpieczny powrót dla zwykłego POST (PRG) — tylko lokalne ścieżki
-$redirectTo = '../rezerwacja.php';
-if (!empty($_POST['redirect_to']) && is_string($_POST['redirect_to'])) {
-    $candidate = trim($_POST['redirect_to']);
-    if (preg_match('#^(\./|\.\./|/)[a-zA-Z0-9_./?=-]*$#', $candidate) && !str_contains($candidate, '//')) {
-        $redirectTo = $candidate;
+$resolveRedirect = static function (): string {
+    $candidates = [];
+
+    if (!empty($_POST['redirect_to']) && is_string($_POST['redirect_to'])) {
+        $candidates[] = trim($_POST['redirect_to']);
     }
-}
+
+    if (!empty($_SERVER['HTTP_REFERER']) && is_string($_SERVER['HTTP_REFERER'])) {
+        $parts = parse_url(trim($_SERVER['HTTP_REFERER']));
+        if (is_array($parts) && !empty($parts['path'])) {
+            $hostOk = empty($parts['host'])
+                || (isset($_SERVER['HTTP_HOST']) && strcasecmp($parts['host'], (string)$_SERVER['HTTP_HOST']) === 0);
+
+            if ($hostOk) {
+                $path = $parts['path'];
+                if (!empty($parts['query'])) {
+                    $path .= '?' . $parts['query'];
+                }
+                $candidates[] = $path;
+            }
+        }
+    }
+
+    foreach ($candidates as $candidate) {
+        if (
+            preg_match('#^(\./|\.\./|/)[a-zA-Z0-9_./?=-]*$#', $candidate)
+            && !str_contains($candidate, '//')
+            && !str_contains($candidate, "\r")
+            && !str_contains($candidate, "\n")
+        ) {
+            return $candidate;
+        }
+    }
+
+    return '../stronaglowna.php';
+};
+
+$redirectTo = $resolveRedirect();
 
 $respond = static function (int $statusCode, array $payload, string $fallbackUrl) use ($isAjax): void {
     if ($isAjax) {
@@ -44,7 +75,11 @@ $respond = static function (int $statusCode, array $payload, string $fallbackUrl
 };
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    $respond(405, ['ok' => false, 'error' => 'Niedozwolona metoda żądania.'], $redirectTo);
+    http_response_code(405);
+    header('Allow: POST');
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => false, 'error' => 'Niedozwolona metoda żądania.'], JSON_UNESCAPED_UNICODE);
+    exit();
 }
 
 // 1. Walidacja CSRF

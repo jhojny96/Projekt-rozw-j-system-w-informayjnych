@@ -12,6 +12,7 @@ if (!isset($_SESSION['user_id'], $_SESSION['role']) || (int)$_SESSION['role'] !=
 require_once __DIR__ . '/dbconfig.php';
 require_once __DIR__ . '/includes/rezerwacja.php';
 require_once __DIR__ . '/includes/widok_sprzetu.php';
+require_once __DIR__ . '/includes/rezerwacje_zakoncz.php';
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -28,6 +29,8 @@ $lessonSlots = getLessonSlots();
 $cart = getReservationCart();
 $cartCount = count($cart['items']);
 
+$tz = new DateTimeZone('Europe/Warsaw');
+
 try {
     $conn = new PDO(
         "mysql:host={$dbserver};dbname={$dbbasename};charset=utf8mb4",
@@ -35,6 +38,8 @@ try {
         $dbpass,
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
     );
+
+    syncCompletedReservations($conn, $tz);
 
     // 1. Akcja administratora: zmiana eq_status (0 = sprawny, 1 = w naprawie)
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'], $_POST['equipment_id'])) {
@@ -80,10 +85,11 @@ try {
     $results = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
     // Sprzęt, który ma dziś jeszcze co najmniej jeden aktywny/nadchodzący slot rezerwacji
-    $tz = new DateTimeZone('Europe/Warsaw');
     $now = new DateTimeImmutable('now', $tz);
     $todayStr = $now->format('Y-m-d');
     $nowTime = $now->format('H:i:s');
+
+    syncCompletedReservations($conn, $tz);
 
     $reservedTodayIds = [];
     $busyTodaySql = "SELECT DISTINCT ri.equipment_id
@@ -92,7 +98,7 @@ try {
                      WHERE r.reservation_date = :today
                        AND ri.slot_end > :now_time
                        AND ri.item_status = 'active'
-                       AND r.status IN ('pending', 'confirmed')";
+                       AND r.status = 'active'";
     $busyTodayStmt = $conn->prepare($busyTodaySql);
     $busyTodayStmt->execute([
         ':today'    => $todayStr,

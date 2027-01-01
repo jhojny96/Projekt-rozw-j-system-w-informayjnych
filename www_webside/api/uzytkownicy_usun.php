@@ -51,7 +51,7 @@ try {
     header('Location: ../admin_uzytkownicy.php?msg=' . urlencode('Konto zostało usunięte.'));
     exit();
 } catch (PDOException $e) {
-    error_log('usunuzytkownika.php DB error: ' . $e->getMessage());
+    error_log('uzytkownicy_usun.php DB error: ' . $e->getMessage());
 
     if ($e->getCode() === '23000') {
         header('Location: ../admin_uzytkownicy.php?error=' . urlencode('Nie można usunąć użytkownika, ponieważ posiada powiązane rezerwacje.'));

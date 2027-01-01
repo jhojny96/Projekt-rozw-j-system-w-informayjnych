@@ -56,7 +56,7 @@ try {
             WHERE ri.equipment_id = :equipment_id
               AND r.reservation_date = :reservation_date
               AND ri.item_status = 'active'
-              AND r.status IN ('pending', 'confirmed')
+              AND r.status = 'active'
             ORDER BY ri.slot_no ASC";
 
     $stmt = $conn->prepare($sql);

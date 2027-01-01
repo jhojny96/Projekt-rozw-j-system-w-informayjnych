@@ -35,7 +35,7 @@ function isEquipmentSlotReserved(PDO $conn, int $equipmentId, string $reservatio
               AND r.reservation_date = :reservation_date
               AND ri.slot_no = :slot_no
               AND ri.item_status = 'active'
-              AND r.status IN ('pending', 'confirmed')";
+              AND r.status = 'active'";
 
     $stmt = $conn->prepare($sql);
     $stmt->execute([
@@ -155,7 +155,7 @@ function createCartReservation(
         $resSql = "INSERT INTO reservations
                        (user_id, created_by_user_id, reservation_date, status, notes)
                    VALUES
-                       (:user_id, :created_by_user_id, :reservation_date, 'confirmed', :notes)";
+                       (:user_id, :created_by_user_id, :reservation_date, 'active', :notes)";
         $resStmt = $conn->prepare($resSql);
         $resStmt->execute([
             ':user_id'            => $targetUserId,

@@ -4,18 +4,18 @@ declare(strict_types=1);
 session_start();
 
 if (!isset($_SESSION['user_id'], $_SESSION['role']) || (int)$_SESSION['role'] !== 1) {
-    header('Location: index.php');
+    header('Location: ../index.php');
     exit();
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: admin_uzytkownicy.php');
+    header('Location: ../admin_uzytkownicy.php');
     exit();
 }
 
 $token = (string)($_POST['csrf_token'] ?? '');
 if (empty($_SESSION['csrf_token']) || !hash_equals((string)$_SESSION['csrf_token'], $token)) {
-    header('Location: admin_uzytkownicy.php?error=' . urlencode('Nieprawidłowy token CSRF. Odśwież stronę.'));
+    header('Location: ../admin_uzytkownicy.php?error=' . urlencode('Nieprawidłowy token CSRF. Odśwież stronę.'));
     exit();
 }
 
@@ -68,16 +68,16 @@ try {
         ':role'          => $role,
     ]);
 
-    header('Location: admin_uzytkownicy.php?msg=' . urlencode('Użytkownik został dodany.'));
+    header('Location: ../admin_uzytkownicy.php?msg=' . urlencode('Użytkownik został dodany.'));
     exit();
 } catch (PDOException $e) {
-    error_log('dodajuzytkownika.php DB error: ' . $e->getMessage());
+    error_log('uzytkownicy_dodaj.php DB error: ' . $e->getMessage());
 
     if ($e->getCode() === '23000') {
-        header('Location: admin_uzytkownicy.php?error=' . urlencode('Użytkownik o takim adresie e-mail już istnieje.'));
+        header('Location: ../admin_uzytkownicy.php?error=' . urlencode('Użytkownik o takim adresie e-mail już istnieje.'));
         exit();
     }
 
-    header('Location: admin_uzytkownicy.php?error=' . urlencode('Nie udało się dodać użytkownika.'));
+    header('Location: ../admin_uzytkownicy.php?error=' . urlencode('Nie udało się dodać użytkownika.'));
     exit();
 }
